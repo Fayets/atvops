@@ -234,7 +234,11 @@ export function armarLayout(clientes, f, pxd, ctx, medir, cerrados = new Set()) 
       it.x = (it.d - D0) * pxd;
       let lw = 0;
       if (modoEtiqueta) {
-        it.label = it.tipo === 'pago' ? usd(it.m).replace('US$ ', '$') : it.c.n;
+        // Los días que lleva el cliente desde que entró (pedido de Mauri). Va igual en
+        // ingresos y en vencimientos: en el que se da de baja dice cuánto duró.
+        it.label = it.tipo === 'pago'
+          ? usd(it.m).replace('US$ ', '$')
+          : `${it.c.n} (${Math.max(0, Math.round(HOY - it.c.aD))} d)`;
         lw = medir(it.label) + 8;
       } else it.label = null;
       const izq = it.x - it.r - 3;
