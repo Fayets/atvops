@@ -80,12 +80,15 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
   const esVenta = VENTA.includes(v.resultado);
   const faltaPrograma = esVenta && !v.programa;
 
-  const correr = async (fn) => {
+  // `soltar`: si lo guardado era el borrador. Asignar el closer, el Fathom o el ofrecido
+  // no tienen que tirar una venta que está esperando su programa: antes la tiraban, y
+  // Lucas veía "Cerrado · 5000" volver a "Falta cargar" sin que nada se hubiera guardado.
+  const correr = async (fn, { soltar = true } = {}) => {
     setGuardando(true);
     setError(null);
     try {
       const r = await fn();
-      setBorrador(null);
+      if (soltar) setBorrador(null);
       onGuardado(lista ? r : undefined);
     } catch (e) {
       setError(e.message);
@@ -94,23 +97,28 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
     }
   };
 
+  // Se mandan los datos que la llamada ya tiene: el servidor pisa cash, programa y nota
+  // con lo que reciba, y cambiar el status no tiene por qué borrarlos.
+  const resultadoDe = (datos) => guardarResultadoLlamada(llamada.id, {
+    resultado: datos.resultado,
+    programa: datos.programa,
+    cashUsd: datos.cashUsd === '' ? 0 : Number(datos.cashUsd),
+    nota: llamada.reporte || '',
+    closer: llamada.closer || '',
+    evento: llamada.eventoId || '',
+    prospecto: llamada.prospecto || '',
+  }, mes, { lista });
+
   const guardar = (cambios) => {
     const datos = { ...v, ...cambios };
     // Una venta sin programa la rechaza el servidor: la fila espera a que se elija uno.
     setBorrador(datos);
     if (VENTA.includes(datos.resultado) && !datos.programa) return;
-    // Se mandan los datos que la llamada ya tiene: el servidor pisa cash, programa y nota
-    // con lo que reciba, y cambiar el status no tiene por qué borrarlos.
-    correr(() => guardarResultadoLlamada(llamada.id, {
-      resultado: datos.resultado,
-      programa: datos.programa,
-      cashUsd: datos.cashUsd === '' ? 0 : Number(datos.cashUsd),
-      nota: llamada.reporte || '',
-      closer: llamada.closer || '',
-      evento: llamada.eventoId || '',
-      prospecto: llamada.prospecto || '',
-    }, mes, { lista }));
+    correr(() => resultadoDe(datos));
   };
+
+  // Una venta marcada que todavía no tiene programa: lo que está en pantalla no se guardó.
+  const ventaPendiente = Boolean(borrador) && VENTA.includes(borrador.resultado) && !borrador.programa;
 
   return {
     v, esVenta, faltaPrograma, guardando, error,
@@ -127,13 +135,25 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
           : { programa: '', cashUsd: '' }),
       });
     },
-    // El programa ofrecido, en una llamada que no es venta: va aparte del comprado.
-    ofrecer: (programa) => correr(() => ofrecerProgramaLlamada(llamada.id, programa, mes, { lista })),
+    // El programa ofrecido. Si la fila tiene una venta esperando programa, lo ofrecido es
+    // lo que compró —como cuando se marca la venta con el ofrecido ya puesto— y se guarda
+    // todo junto. Era el orden en que Lucas carga: Cerrado, el cash y después el ofrecido.
+    ofrecer: (programa) => {
+      if (ventaPendiente && programa) {
+        const datos = { ...v, programa };
+        setBorrador(datos);
+        return correr(async () => {
+          await ofrecerProgramaLlamada(llamada.id, programa, mes, { lista: false });
+          return resultadoDe(datos);
+        });
+      }
+      return correr(() => ofrecerProgramaLlamada(llamada.id, programa, mes, { lista }), { soltar: false });
+    },
     // El link de Fathom pegado a mano: no todas las grabaciones entran solas.
-    fathom: (url) => correr(() => guardarFathomLlamada(llamada.id, url, mes, { lista })),
+    fathom: (url) => correr(() => guardarFathomLlamada(llamada.id, url, mes, { lista }), { soltar: false }),
     // Quién tomó la llamada. Una llamada del calendario nace sin dueño, y hasta que
     // alguien lo diga no cuenta para nadie. Se puede asignar antes de que pase.
-    asignar: (nombre) => correr(() => asignarCloserLlamada(llamada.id, nombre, mes, { lista })),
+    asignar: (nombre) => correr(() => asignarCloserLlamada(llamada.id, nombre, mes, { lista }), { soltar: false }),
     borrar: (recuperar) => correr(() => descartarLlamada(llamada.id, { recuperar, mes, lista })),
   };
 }

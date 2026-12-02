@@ -106,7 +106,7 @@ function Fila({ n, l, datos, ver, mes, onRecargar, onAbrir }) {
         <tr className="pl-aviso">
           <td colSpan={99}>
             <span className={f.error ? 'ronda-evento error' : 'dim'}>
-              {f.error || (f.guardando ? 'Guardando…' : 'Elegí el programa para guardar la venta.')}
+              {f.error || (f.guardando ? 'Guardando…' : 'Sin guardar: falta el programa (ofrecido o comprado).')}
             </span>
           </td>
         </tr>
