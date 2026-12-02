@@ -946,3 +946,16 @@ def test_cambiar_el_rol_cambia_el_de_ventas():
     assert equipo_services.roles_de_usuario("rotador") == ["setter"]
     api.patch("/api/daily/equipo/rotador", headers=_h("franco"), json={"rol": "csm"})
     assert equipo_services.roles_de_usuario("rotador") == []
+
+
+def test_alejo_entra_como_closer_una_sola_vez():
+    from src.services import equipo_services
+    p = {x["username"]: x for x in d.listar_equipo()}["alejo"]
+    assert p["rol"] == "closer" and p["jefe"] == "lucas" and p["area"] == "ventas"
+    assert "Alejo" in equipo_services.nombres("closer")
+    # Renombrado a mano, el deploy siguiente no lo vuelve a crear.
+    d.actualizar_persona("alejo", {"nombre": "Alejo M."})
+    d.ensure_equipo()
+    assert [x for x in d.listar_equipo(True) if x["nombre"].startswith("Alejo")] == [
+        {**p, "nombre": "Alejo M."}]
+    d.actualizar_persona("alejo", {"nombre": "Alejo"})

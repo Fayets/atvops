@@ -66,6 +66,13 @@ EQUIPO = (
 # editado a mano no se pisa.
 _ORGANIGRAMA_OCT = {"ale": ("juan", "juampi"), "mauri": ("juan", "juampi")}
 
+# Altas pedidas por Franco antes de que hubiera pantalla en producción. Cada una se hace una
+# sola vez (queda anotada en TheoAjuste): si después se la renombra o se la da de baja, el
+# deploy siguiente no la vuelve a crear. Los mails se cargan en Backbone → Equipo.
+ALTAS_UNA_VEZ = (
+    {"nombre": "Alejo", "rol": "closer", "cargo": "Closer", "area": "ventas", "jefe": "lucas"},  # 02-12-2026
+)
+
 # Lo que cambió después de sembrar y hay que corregir sobre lo que ya está cargado: la lista
 # de arriba solo completa lo que está vacío, así que a una persona que ya existe no la toca.
 # Se aplica una sola vez, con la versión de abajo.
@@ -275,6 +282,28 @@ def _aplicar_version_equipo() -> None:
     logger.info("Equipo: versión %s aplicada", VERSION_EQUIPO)
 
 
+def _altas_una_vez() -> None:
+    from src.models import TheoAjuste
+
+    for datos in ALTAS_UNA_VEZ:
+        clave = f"alta:{datos['nombre'].lower()}"
+        with db_session:
+            if TheoAjuste.get(clave=clave) is not None:
+                continue
+            # Si ya lo cargaron a mano desde la pantalla, no se duplica.
+            ya = any((u.nombre or u.username).strip().lower() == datos["nombre"].lower()
+                     for u in list(Usuario.select()))
+            jefe_ok = Usuario.get(username=datos.get("jefe") or "") is not None
+        try:
+            if not ya:
+                crear_persona(datos if jefe_ok else {k: v for k, v in datos.items() if k != "jefe"})
+        except Exception as e:  # noqa: BLE001 — un alta que falla no puede tumbar el arranque
+            logger.warning("Equipo: no se pudo dar de alta a %s: %s", datos["nombre"], str(e)[:160])
+            continue
+        with db_session:
+            TheoAjuste(clave=clave, valor=hoy().isoformat())
+
+
 def ensure_equipo() -> None:
     """Crea a quien falte y completa lo que esté vacío. No pisa lo que Franco editó: la daily
     se prende sola una única vez, cuando a esa persona se le siembran las tareas del rol."""
@@ -302,6 +331,7 @@ def ensure_equipo() -> None:
                 u.jefe = ahora
     _aplicar_version_roles()
     _rondas_mauri_nov()
+    _altas_una_vez()
     with db_session:
         for username, tareas in TAREAS_ROL.items():
             if TareaRol.select(lambda t: t.usuario == username).count():
