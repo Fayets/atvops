@@ -2341,6 +2341,33 @@ const CACHE_MS = 60_000;
 /** Al escribir algo, lo leído deja de valer. */
 export function invalidarCache() {
   _cache.clear();
+  // Los pedidos en vuelo también: uno que salió antes de guardar trae lo de antes, y si
+  // la recarga se colgaba de él volvía a mostrar el valor viejo como si no se hubiera
+  // guardado nada.
+  _enVuelo.clear();
+  _generacion += 1;
+}
+
+// Cada vez que se tira lo leído sube la generación. Una respuesta que salió antes no se
+// guarda al llegar: si no, metía lo de antes en el caché por otro minuto.
+let _generacion = 0;
+
+/**
+ * Un guardado en una pestaña avisa a las otras del mismo navegador. Lucas carga la
+ * llamada en la planilla y mira el embudo en otra pestaña: sin esto, esa otra seguía con
+ * lo que tenía en memoria hasta el próximo refresco.
+ */
+export const DATOS_CAMBIARON = 'atv-ops:datos-cambiaron';
+let _canal = null;
+try {
+  _canal = new BroadcastChannel('atv-ops');
+  _canal.onmessage = (e) => {
+    if (e.data !== 'escritura') return;
+    invalidarCache();
+    window.dispatchEvent(new Event(DATOS_CAMBIARON));
+  };
+} catch {
+  /* sin BroadcastChannel cada pestaña se entera en su próximo refresco */
 }
 
 /** El botón "Actualizar" manda `refrescar=true`: es el mismo recurso, traído a la fuerza. */
@@ -2361,18 +2388,23 @@ async function pedir(path, options = {}) {
       const enVuelo = _enVuelo.get(clave);
       if (enVuelo) return enVuelo;
     }
+    const generacion = _generacion;
     const promesa = pedirDeVerdad(path, options)
       .then((data) => {
-        _cache.set(clave, { at: Date.now(), data });
+        if (generacion === _generacion) _cache.set(clave, { at: Date.now(), data });
         return data;
       })
-      .finally(() => _enVuelo.delete(clave));
+      .finally(() => {
+        // Después de tirar lo leído puede haber otro pedido nuevo con la misma clave.
+        if (_enVuelo.get(clave) === promesa) _enVuelo.delete(clave);
+      });
     if (!esRefresco(path)) _enVuelo.set(clave, promesa);
     return promesa;
   }
   // Escribir invalida lo leído: si no, la vista muestra lo de antes del guardado.
   const r = await pedirDeVerdad(path, options);
   invalidarCache();
+  _canal?.postMessage('escritura');
   return r;
 }
 

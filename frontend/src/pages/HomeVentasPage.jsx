@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import HomeVentas from '../components/ventas/HomeVentas.jsx';
 import { ErrorState, SkeletonBlock } from '../components/ui/Loading.jsx';
 import { getCajaUno, getVentasDirector } from '../data/api.js';
 import { useMes } from '../lib/MesContext.jsx';
-import { useResource } from '../lib/hooks.js';
+import { useRecargaSola, useResource } from '../lib/hooks.js';
 
 const dos = (n) => String(n).padStart(2, '0');
 const iso = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
@@ -40,10 +40,14 @@ export default function HomeVentasPage() {
   const [closer, setCloser] = useState('');
 
   const { desde, hasta } = useMemo(() => rangoDe(periodo, mes, rango), [periodo, mes, rango]);
+  // El cash y la plata se miran con la planilla abierta en otra pestaña: sin refresco
+  // quedaba la foto de cuando se entró y parecía que lo cargado no llegaba.
+  const [tick, setTick] = useState(0);
+  useRecargaSola(useCallback(() => setTick((t) => t + 1), []));
   const { data, loading, error } = useResource(
-    () => getVentasDirector({ desde, hasta, programa, closer }), [desde, hasta, programa, closer]);
+    () => getVentasDirector({ desde, hasta, programa, closer }), [desde, hasta, programa, closer, tick]);
   // Caja 1 va aparte: si el esquema de clientes no responde, el resto del home igual se ve.
-  const caja = useResource(() => getCajaUno(mes, { desde, hasta }), [desde, hasta]);
+  const caja = useResource(() => getCajaUno(mes, { desde, hasta }), [desde, hasta, tick]);
 
   if (error && !data) {
     return <div className="page"><ErrorState error={error} /></div>;

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { DATOS_CAMBIARON, invalidarCache } from '../data/api.js';
 
 /**
  * Carga un recurso de `src/data/api.js` con estados de carga y error.
@@ -97,18 +98,27 @@ export function useRecargaSola(recargar, cada = 120_000) {
       const el = document.activeElement;
       return Boolean(el) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
     };
-    const reloj = setInterval(() => {
-      if (document.visibilityState === 'visible' && !escribiendo()) fn.current();
-    }, cada);
-    const alVolver = () => {
+    // Refrescar es preguntarle al servidor. Leer del caché del navegador (dura un
+    // minuto) hacía que volver a la pestaña no trajera nada: lo que otro cargó recién se
+    // veía en el refresco siguiente, dos minutos después.
+    const refrescar = () => {
+      if (document.visibilityState !== 'visible' || escribiendo()) return;
+      invalidarCache();
+      fn.current();
+    };
+    // Otra pestaña guardó algo: el caché ya se tiró al recibir el aviso.
+    const otraGuardo = () => {
       if (document.visibilityState === 'visible' && !escribiendo()) fn.current();
     };
-    document.addEventListener('visibilitychange', alVolver);
-    window.addEventListener('focus', alVolver);
+    const reloj = setInterval(refrescar, cada);
+    document.addEventListener('visibilitychange', refrescar);
+    window.addEventListener('focus', refrescar);
+    window.addEventListener(DATOS_CAMBIARON, otraGuardo);
     return () => {
       clearInterval(reloj);
-      document.removeEventListener('visibilitychange', alVolver);
-      window.removeEventListener('focus', alVolver);
+      document.removeEventListener('visibilitychange', refrescar);
+      window.removeEventListener('focus', refrescar);
+      window.removeEventListener(DATOS_CAMBIARON, otraGuardo);
     };
   }, [cada]);
 }

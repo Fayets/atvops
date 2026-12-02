@@ -35,6 +35,17 @@ CACHE_SEGUNDOS = int(config("VENTAS_CACHE_SEGUNDOS", default=300))
 SEMANAS_SERIE = 8
 _cache: dict = {}
 _lock = threading.Lock()
+# Sube cada vez que un guardado tira lo leído. Un cálculo que arrancó antes del guardado
+# termina con los datos de antes: si se guardaba igual, lo viejo quedaba servido cinco
+# minutos y parecía que lo cargado no había llegado. Se guarda solo si nadie escribió
+# mientras tanto.
+_generacion = 0
+
+
+def _guardar_si_vigente(clave: str, data, generacion: int) -> None:
+    with _lock:
+        if generacion == _generacion:
+            _cache[clave] = {"at": datetime.utcnow(), "data": data}
 
 CIERRE = ("cerrado", "seña", "sena")
 # "No contesta" es un no show con otro nombre: si el prospecto no se conectó, la llamada
@@ -783,6 +794,7 @@ def _primera_reunion_de_cada_uno() -> dict[str, datetime]:
         guardado = _cache.get("primeras")
         if guardado and (datetime.utcnow() - guardado["at"]).total_seconds() < CACHE_SEGUNDOS:
             return guardado["data"]
+        generacion = _generacion
     primeras: dict[str, datetime] = {}
     try:
         from pony.orm import db_session
@@ -801,8 +813,7 @@ def _primera_reunion_de_cada_uno() -> dict[str, datetime]:
                 primeras[clave] = cuando
     except Exception as e:  # noqa: BLE001
         logger.warning("No se pudo calcular la primera reunión de cada uno: %s", str(e)[:160])
-    with _lock:
-        _cache["primeras"] = {"at": datetime.utcnow(), "data": primeras}
+    _guardar_si_vigente("primeras", primeras, generacion)
     return primeras
 
 
@@ -1306,6 +1317,7 @@ def resumen(mes: str | None = None, refrescar: bool = False) -> dict:
         guardado = _cache.get(clave)
         if guardado and not refrescar and (datetime.utcnow() - guardado["at"]).total_seconds() < CACHE_SEGUNDOS:
             return guardado["data"]
+        generacion = _generacion
 
     anio, m = int(mes[:4]), int(mes[5:7])
     inicio_mes = date(anio, m, 1)
@@ -1479,8 +1491,7 @@ def resumen(mes: str | None = None, refrescar: bool = False) -> dict:
         # Los botones del filtro por closer del dashboard: quién toma llamadas hoy.
         "closers": equipo_services.nombres("closer"),
     }
-    with _lock:
-        _cache[clave] = {"at": datetime.utcnow(), "data": data}
+    _guardar_si_vigente(clave, data, generacion)
     return data
 
 
@@ -2017,13 +2028,13 @@ def director(desde: date, hasta: date, programa: str | None = None, closer: str 
             leads = guardado["data"]
         else:
             leads = None
+        generacion = _generacion
     if leads is None:
         leads = [l for l in _sumar_reuniones_del_calendario(desde, fin)
                  if l.get("call") and desde <= l["call"].date() < fin]
         if programa:
             leads = [l for l in leads if _norm(l.get("programa_ofrecido")) == _norm(programa)]
-        with _lock:
-            _cache[clave] = {"at": datetime.utcnow(), "data": leads}
+        _guardar_si_vigente(clave, leads, generacion)
 
     grupos: dict[str, list[dict]] = {}
     for l in leads:
@@ -2147,7 +2158,9 @@ def _olvidar_meses() -> None:
     hacía que la respuesta tardara y el proxy cortara con un 502. El catálogo de
     programas y el setter único tampoco cambian por guardar una reunión: tienen su propia
     invalidación y tirarlos acá solo sumaba consultas a Neon en la carga siguiente."""
+    global _generacion
     with _lock:
+        _generacion += 1
         for k in [k for k in _cache
                   if k not in ("duenios", "canonicos", "programas") and not k.startswith("unico:")]:
             _cache.pop(k, None)
