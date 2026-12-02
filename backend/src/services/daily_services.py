@@ -410,49 +410,117 @@ def listar_equipo(todos: bool = False) -> list[dict]:
         return [_persona(u) for u in sorted(gente, key=lambda u: (u.baja is not None, u.orden, u.username))]
 
 
+# Los roles de una cuenta de Ops: deciden qué ve al entrar (lib/roles.js en el front).
+ROLES_OPS = ("closer", "setter", "csm", "operaciones", "ventas", "marketing", "founder", "admin")
+
+
+def _username_libre(nombre: str) -> str:
+    """"María José" → "maria"; si ya existe, "maria2", "maria3"…"""
+    base = unicodedata.normalize("NFD", nombre.strip().lower())
+    base = "".join(c for c in base if unicodedata.category(c) != "Mn")
+    base = re.sub(r"[^a-z0-9]", "", base.split()[0] if base.split() else "") or "persona"
+    tomados = {u.username.lower() for u in list(Usuario.select())}
+    candidato, n = base, 2
+    while candidato in tomados:
+        candidato, n = f"{base}{n}", n + 1
+    return candidato
+
+
+def crear_persona(datos: dict) -> dict:
+    """Alta de alguien nuevo. Entra con Google (los mails que se cargan), sin contraseña."""
+    from src.services import auth_services, equipo_services
+
+    nombre = (datos.get("nombre") or "").strip()
+    if not nombre:
+        raise HTTPException(status_code=400, detail="Falta el nombre.")
+    rol = datos.get("rol") or "operaciones"
+    if rol not in ROLES_OPS:
+        raise HTTPException(status_code=400, detail="Rol inválido.")
+    with db_session:
+        username = _username_libre(nombre)
+        ultimo = max((u.orden for u in list(Usuario.select())), default=0)
+        u = Usuario(username=username, password_hash=_hash_inutilizable(), nombre=nombre, rol=rol,
+                    area=datos.get("area") or "ventas", daily=bool(datos.get("daily", True)), orden=ultimo + 1)
+        _aplicar_cambios(u, {k: v for k, v in datos.items() if k not in ("rol", "daily")})
+        persona = _persona(u)
+    # Un closer o setter nuevo tiene que aparecer ya en las planillas de Ventas.
+    if rol in equipo_services.ROLES:
+        equipo_services.asignar(username, [rol])
+    auth_services.olvidar_sesiones()
+    logger.info("Equipo: alta de %s (%s) desde la pantalla", username, rol)
+    return persona
+
+
+def rol_de(username: str) -> str | None:
+    with db_session:
+        u = Usuario.get(username=username)
+        return u.rol if u else None
+
+
 def actualizar_persona(username: str, datos: dict) -> dict:
+    from src.services import auth_services
+
     with db_session:
         u = Usuario.get(username=username)
         if u is None:
             raise HTTPException(status_code=404, detail="No existe esa persona.")
-        if "nombre" in datos and datos["nombre"]:
-            u.nombre = datos["nombre"].strip()
-        if "cargo" in datos:
-            u.cargo = (datos["cargo"] or "").strip() or None
-        if "area" in datos:
-            if datos["area"] not in AREAS:
-                raise HTTPException(status_code=400, detail="Área inválida.")
-            u.area = datos["area"]
-        if "jefe" in datos:
-            # Uno o varios (lista o "a,b"): un equipo puede tener dos cabezas.
-            crudo = datos["jefe"] or []
-            jefes = [j.strip() for j in (crudo if isinstance(crudo, list) else str(crudo).split(",")) if j and j.strip()]
-            for j in jefes:
-                if j == username or Usuario.get(username=j) is None:
-                    raise HTTPException(status_code=400, detail="Ese jefe no existe.")
-            u.jefe = ",".join(dict.fromkeys(jefes)) or None
-        if "daily" in datos:
-            u.daily = bool(datos["daily"])
-        if "emails" in datos:
-            mails = [m.strip().lower() for m in datos["emails"] if m and m.strip()]
-            for m in mails:
-                if "@" not in m:
-                    raise HTTPException(status_code=400, detail=f"«{m}» no es un mail.")
-                otro = next((o for o in Usuario.select() if o.username != username and m in _emails(o)), None)
-                if otro:
-                    raise HTTPException(status_code=409, detail=f"{m} ya es de {otro.nombre or otro.username}.")
-            u.emails = "\n".join(mails) or None
-        if "whatsapp" in datos:
-            u.whatsapp = normalizar_whatsapp(datos["whatsapp"])
-        if "baja" in datos:
-            # Darlo de baja lo saca del organigrama, de la daily de Theo y del acceso. Las
-            # semanas que cargó quedan: por eso se guarda la fecha en vez de borrarlo.
-            if datos["baja"]:
-                u.baja = u.baja or hoy()
-                u.daily = False
-            else:
-                u.baja = None
-        return _persona(u)
+        rol_antes = u.rol
+        _aplicar_cambios(u, datos)
+        persona = _persona(u)
+    if datos.get("rol") and datos["rol"] != rol_antes:
+        from src.services import equipo_services
+
+        # En las planillas de Ventas sale el rol de antes y entra el nuevo (si es closer o
+        # setter); los que le asignó el director aparte se quedan.
+        quedan = [r for r in equipo_services.roles_de_usuario(username) if r != rol_antes]
+        equipo_services.asignar(username, [*quedan, datos["rol"]] if datos["rol"] in equipo_services.ROLES else quedan)
+        auth_services.olvidar_sesiones()
+    return persona
+
+
+def _aplicar_cambios(u: Usuario, datos: dict) -> None:
+    username = u.username
+    if "rol" in datos and datos["rol"]:
+        if datos["rol"] not in ROLES_OPS:
+            raise HTTPException(status_code=400, detail="Rol inválido.")
+        u.rol = datos["rol"]
+    if "nombre" in datos and datos["nombre"]:
+        u.nombre = datos["nombre"].strip()
+    if "cargo" in datos:
+        u.cargo = (datos["cargo"] or "").strip() or None
+    if "area" in datos:
+        if datos["area"] not in AREAS:
+            raise HTTPException(status_code=400, detail="Área inválida.")
+        u.area = datos["area"]
+    if "jefe" in datos:
+        # Uno o varios (lista o "a,b"): un equipo puede tener dos cabezas.
+        crudo = datos["jefe"] or []
+        jefes = [j.strip() for j in (crudo if isinstance(crudo, list) else str(crudo).split(",")) if j and j.strip()]
+        for j in jefes:
+            if j == username or Usuario.get(username=j) is None:
+                raise HTTPException(status_code=400, detail="Ese jefe no existe.")
+        u.jefe = ",".join(dict.fromkeys(jefes)) or None
+    if "daily" in datos:
+        u.daily = bool(datos["daily"])
+    if "emails" in datos:
+        mails = [m.strip().lower() for m in datos["emails"] if m and m.strip()]
+        for m in mails:
+            if "@" not in m:
+                raise HTTPException(status_code=400, detail=f"«{m}» no es un mail.")
+            otro = next((o for o in Usuario.select() if o.username != username and m in _emails(o)), None)
+            if otro:
+                raise HTTPException(status_code=409, detail=f"{m} ya es de {otro.nombre or otro.username}.")
+        u.emails = "\n".join(mails) or None
+    if "whatsapp" in datos:
+        u.whatsapp = normalizar_whatsapp(datos["whatsapp"])
+    if "baja" in datos:
+        # Darlo de baja lo saca del organigrama, de la daily de Theo y del acceso. Las
+        # semanas que cargó quedan: por eso se guarda la fecha en vez de borrarlo.
+        if datos["baja"]:
+            u.baja = u.baja or hoy()
+            u.daily = False
+        else:
+            u.baja = None
 
 
 def normalizar_whatsapp(numero: str | None) -> str | None:

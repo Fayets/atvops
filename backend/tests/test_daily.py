@@ -894,3 +894,55 @@ def test_las_rondas_de_mauri_cambian_de_hora_en_el_lugar_y_la_de_las_11_sale():
         assert TareaRol[ids[0]].texto == "Pasada de Discord 15:00"
         assert TareaSemana[ids[2]].texto == "Pasada de Discord 15:00" and TareaSemana[ids[2]].marcas.count() == 1
         assert TareaRol[ids[1]].activa is False
+
+
+def test_el_admin_da_de_alta_a_alguien_nuevo():
+    from src.services import equipo_services
+    r = api.post("/api/daily/equipo", headers=_h("franco"), json={
+        "nombre": "María José", "rol": "closer", "cargo": "Closer", "area": "ventas", "jefe": "lucas",
+        "emails": ["MariaJose.Prueba@gmail.com"]})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["username"] == "maria" and p["rol"] == "closer" and p["jefe"] == "lucas"
+    assert p["emails"] == ["mariajose.prueba@gmail.com"] and p["daily"] is True
+    assert any(x["username"] == "maria" for x in d.listar_equipo())
+    # Entra con Google con ese mail, y como closer aparece en las planillas de Ventas.
+    with db_session:
+        assert d.usuario_por_email("mariajose.prueba@gmail.com").username == "maria"
+    assert "María José" in equipo_services.nombres("closer")
+    # Otro con el mismo nombre no pisa al primero.
+    r = api.post("/api/daily/equipo", headers=_h("franco"), json={"nombre": "Maria Paz", "area": "marketing"})
+    assert r.status_code == 200 and r.json()["username"] == "maria2" and r.json()["rol"] == "operaciones"
+
+
+def test_el_alta_valida_como_la_edicion():
+    antes = len(d.listar_equipo(True))
+    assert api.post("/api/daily/equipo", headers=_h("franco"), json={
+        "nombre": "Repetido", "emails": ["lucasruarte688@gmail.com"]}).status_code == 409
+    assert api.post("/api/daily/equipo", headers=_h("franco"), json={"nombre": "  "}).status_code == 400
+    assert api.post("/api/daily/equipo", headers=_h("franco"), json={"nombre": "X", "rol": "jefe"}).status_code == 400
+    # Lo que falla no deja a nadie a medio crear.
+    assert len(d.listar_equipo(True)) == antes
+
+
+def test_el_alta_y_el_rol_admin_son_de_admin():
+    from src.models import Usuario
+    with db_session:
+        if Usuario.get(username="ops-test") is None:
+            Usuario(username="ops-test", password_hash="x", nombre="Ops", rol="operaciones")
+    assert api.post("/api/daily/equipo", headers=_h("juan"), json={"nombre": "Nadie"}).status_code == 403
+    assert api.post("/api/daily/equipo", headers=_h("ops-test"), json={"nombre": "Otro", "rol": "admin"}).status_code == 403
+    assert api.patch("/api/daily/equipo/franco", headers=_h("ops-test"), json={"rol": "csm"}).status_code == 403
+    r = api.patch("/api/daily/equipo/janer", headers=_h("franco"), json={"rol": "setter"})
+    assert r.status_code == 200 and r.json()["rol"] == "setter"
+    api.patch("/api/daily/equipo/janer", headers=_h("franco"), json={"rol": "marketing"})
+
+
+def test_cambiar_el_rol_cambia_el_de_ventas():
+    from src.services import equipo_services
+    api.post("/api/daily/equipo", headers=_h("franco"), json={"nombre": "Rotador", "rol": "closer"})
+    assert equipo_services.roles_de_usuario("rotador") == ["closer"]
+    api.patch("/api/daily/equipo/rotador", headers=_h("franco"), json={"rol": "setter"})
+    assert equipo_services.roles_de_usuario("rotador") == ["setter"]
+    api.patch("/api/daily/equipo/rotador", headers=_h("franco"), json={"rol": "csm"})
+    assert equipo_services.roles_de_usuario("rotador") == []

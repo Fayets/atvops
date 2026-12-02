@@ -70,6 +70,18 @@ class PersonaEdicion(BaseModel):
     emails: list[str] | None = None
     whatsapp: str | None = None
     baja: bool | None = None
+    rol: str | None = None
+
+
+class PersonaNueva(BaseModel):
+    nombre: str
+    rol: str = "operaciones"
+    cargo: str | None = None
+    area: str = "ventas"
+    jefe: str | list[str] | None = None
+    daily: bool = True
+    emails: list[str] = []
+    whatsapp: str | None = None
 
 
 def _ve_backbone(user: dict) -> dict:
@@ -147,10 +159,26 @@ def equipo(todos: bool = False, user: dict = Depends(get_current_user)):
     return svc.listar_equipo(todos)
 
 
+def _rol_admin_solo_admin(user: dict, rol_nuevo: str | None, rol_actual: str | None = None) -> None:
+    """Operaciones edita el equipo, pero dar o sacar el rol admin es solo de admin."""
+    if user.get("rol") != "admin" and "admin" in (rol_nuevo, rol_actual) and rol_nuevo != rol_actual:
+        raise HTTPException(status_code=403, detail="El rol admin lo da o lo saca solo un admin.")
+
+
+@router.post("/equipo")
+def crear_persona(body: PersonaNueva, user: dict = Depends(get_current_user)):
+    _admin(user)
+    _rol_admin_solo_admin(user, body.rol)
+    return svc.crear_persona(body.model_dump())
+
+
 @router.patch("/equipo/{username}")
 def editar_persona(username: str, body: PersonaEdicion, user: dict = Depends(get_current_user)):
     _admin(user)
-    return svc.actualizar_persona(username, body.model_dump(exclude_unset=True))
+    datos = body.model_dump(exclude_unset=True)
+    if datos.get("rol"):
+        _rol_admin_solo_admin(user, datos["rol"], svc.rol_de(username))
+    return svc.actualizar_persona(username, datos)
 
 
 @router.get("/equipo/{username}/rol")

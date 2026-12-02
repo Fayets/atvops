@@ -3176,6 +3176,14 @@ export async function getEquipoDaily(todos = false) {
   return pedir(`/api/daily/equipo${todos ? '?todos=1' : ''}`);
 }
 
+export async function crearPersonaDaily(datos) {
+  return pedir('/api/daily/equipo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(datos),
+  });
+}
+
 export async function editarPersonaDaily(username, cambios) {
   return pedir(`/api/daily/equipo/${username}`, {
     method: 'PATCH',
