@@ -1,0 +1,37 @@
+/* El podio 3D del equipo de ventas. Las medallas son el único color propio: no juzgan un
+   número, nombran un puesto. Todo lo que se mueve fuera del lienzo es transform/opacity. */
+.podio-equipo { --oro: #c99a1b; --plata: #9a9a9a; --bronce: #a8683a;
+  position: relative; height: 470px; border-radius: var(--radius-sm); overflow: hidden; margin-bottom: var(--space-3); }
+.podio-equipo canvas { display: block; width: 100%; height: 100%; }
+.podio-rotulo { position: absolute; bottom: 8px; left: 0; will-change: transform; text-align: center; white-space: nowrap;
+  font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 3px 10px; cursor: pointer; }
+.podio-rotulo:hover, .podio-rotulo[aria-pressed="true"] { border-color: var(--border); background: var(--surface); }
+.podio-rotulo b { display: block; font-size: 14px; font-weight: 600; }
+.podio-rotulo i { display: block; font-style: normal; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: var(--ok); }
+
+.podio-ficha { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(330px, calc(100% - 24px)); overflow: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4);
+  box-shadow: 0 12px 32px rgba(28, 25, 23, 0.14); transform: translateX(calc(100% + 24px)); opacity: 0; pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s; }
+.podio-ficha.abierta { transform: none; opacity: 1; pointer-events: auto; }
+.podio-ficha header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.podio-ficha h4 { margin: 0; font-size: 17px; font-weight: 600; }
+.podio-puesto { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; }
+.podio-puesto.p1 { background: var(--oro); }
+.podio-puesto.p2 { background: var(--plata); }
+.podio-puesto.p3 { background: var(--bronce); }
+.podio-cerrar { margin-left: auto; font: inherit; font-size: 18px; line-height: 1; width: 30px; height: 30px; border-radius: var(--radius-sm);
+  border: 1px solid transparent; background: none; color: var(--text-3); cursor: pointer; }
+.podio-cerrar:hover { border-color: var(--border); color: var(--text); }
+.podio-cash { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; color: var(--ok); line-height: 1.1; }
+.podio-parte { font-size: 12.5px; color: var(--text-2); margin: 2px 0 10px; }
+.podio-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.podio-stats div { background: var(--surface-2); border-radius: var(--radius-sm); padding: 7px 10px; }
+.podio-stats small { display: block; font-size: 11.5px; color: var(--text-3); }
+.podio-stats b { font-size: 17px; font-weight: 600; }
+.podio-ver { margin-top: 10px; width: 100%; justify-content: center; }
+@media (max-width: 640px) {
+  .podio-equipo { height: 400px; }
+  .podio-rotulo i { font-size: 15px; }
+  .podio-rotulo b { font-size: 12.5px; }
+}

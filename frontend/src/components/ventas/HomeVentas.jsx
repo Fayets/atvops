@@ -1,7 +1,18 @@
-import { useState } from 'react';
+import { Component, Suspense, lazy, useState } from 'react';
 import { formatValue } from '../../lib/format.js';
 import { segmentoGeneralDesdeBloque } from '../../data/mock/ventasDirector.js';
 import { DetalleMetrica } from './BloqueClosing.jsx';
+
+// El podio trae three.js: se baja aparte, recién cuando se abre el home de Ventas.
+const PodioEquipo = lazy(() => import('./PodioEquipo.jsx'));
+
+/** Si el podio no carga o el navegador no puede con el 3D, el equipo va en tarjetas. */
+class SinPodio extends Component {
+  state = { roto: false };
+  static getDerivedStateFromError() { return { roto: true }; }
+  componentDidCatch() { this.props.onFalla(); }
+  render() { return this.state.roto ? null : this.props.children; }
+}
 
 const PERIODOS = [
   { value: 'hoy', label: 'Hoy' },
@@ -120,11 +131,17 @@ function CajaUno({ caja, error, onVer }) {
  * Lo que trajo cada closer en el período: el cash de las ventas que cerró (cierres y
  * señas), con cuántas fueron y su close rate. Una tarjeta por closer del equipo; lo que
  * no tiene closer cargado va en una tarjeta aparte en vez de repartirse.
+ *
+ * Los tres que más cash trajeron suben al podio; el resto queda en tarjetas.
  */
 function Equipo({ porCloser, sinAsignar, onVer }) {
-  const tarjetas = [...porCloser, ...(sinAsignar ? [{ nombre: 'Sin asignar', ...sinAsignar, sin: true }] : [])];
-  if (!tarjetas.length) return null;
-  const totalEquipo = tarjetas.reduce((n, c) => n + (c.cashUsd || 0), 0);
+  const [sinPodio, setSinPodio] = useState(false);
+  const todos = [...porCloser, ...(sinAsignar ? [{ nombre: 'Sin asignar', ...sinAsignar, sin: true }] : [])];
+  if (!todos.length) return null;
+  const totalEquipo = todos.reduce((n, c) => n + (c.cashUsd || 0), 0);
+  const podio = sinPodio ? [] : porCloser.filter((c) => (c.cashUsd || 0) > 0)
+    .sort((a, b) => b.cashUsd - a.cashUsd).slice(0, 3);
+  const tarjetas = todos.filter((c) => !podio.includes(c));
   const abrir = (c) => onVer({
     label: c.nombre,
     value: c.cashUsd,
@@ -144,6 +161,13 @@ function Equipo({ porCloser, sinAsignar, onVer }) {
         <div><h3>Equipo</h3></div>
         <div className="home-ventas-seg-badge"><span>{formatValue(totalEquipo, 'usd')} entre todos</span></div>
       </div>
+      {podio.length > 0 && (
+        <SinPodio onFalla={() => setSinPodio(true)}>
+          <Suspense fallback={<div className="podio-equipo" style={{ height: 470 }} />}>
+            <PodioEquipo podio={podio} totalEquipo={totalEquipo} onVer={abrir} onFalla={() => setSinPodio(true)} />
+          </Suspense>
+        </SinPodio>
+      )}
       <div className="home-ventas-equipo">
         {tarjetas.map((c) => (
           <article key={c.nombre} className={`home-ventas-persona clickable${c.sin ? ' sin' : ''}`}
