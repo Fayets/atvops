@@ -300,6 +300,8 @@ def ensure_reunion_crm_columns() -> None:
         ("reporte_editado_por", "TEXT"), ("reporte_frenado_por", "TEXT"),
         # El programa ofrecido en la llamada, aparte del comprado: no toca la plata.
         ("programa_propuesto", "TEXT"),
+        # El segundo closer de una llamada compartida: cuenta para los dos (la plata no).
+        ("closer2", "TEXT"),
     ]
     if ES_POSTGRES:
         import psycopg2

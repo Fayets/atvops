@@ -772,7 +772,8 @@ export async function getMisLlamadas(closer, mes) {
 
 /** El closer marca cómo salió la llamada, qué programa compró y cuánto cash dejó. */
 /** Quién tomó la llamada, sin cargarle el resultado. Con el nombre vacío la deja sin dueño. */
-export async function asignarCloserLlamada(leadId, closer, mes, { lista = true } = {}) {
+/** `segundo`: el closer con el que la tomó en conjunto (cuenta para los dos; la plata no). */
+export async function asignarCloserLlamada(leadId, closer, mes, { lista = true, segundo = false } = {}) {
   const p = new URLSearchParams();
   if (mes) p.set('mes', mes);
   if (!lista) p.set('lista', 'false');
@@ -780,7 +781,7 @@ export async function asignarCloserLlamada(leadId, closer, mes, { lista = true }
   return pedir(`/api/ventas/llamadas/${encodeURIComponent(leadId)}/closer${q}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ closer }),
+    body: JSON.stringify(segundo ? { closer2: closer } : { closer }),
   });
 }
 

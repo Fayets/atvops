@@ -138,11 +138,17 @@ export default function PlanillaCalls({ datos, mes, onRecargar }) {
 
   const llamadas = datos.llamadas;
   const conStatus = useMemo(
-    () => llamadas.map((l) => ({ l, etiqueta: statusDe(l, datos.estados).etiqueta, closer: closerDe(l.closer, datos.equipo) })),
+    () => llamadas.map((l) => ({
+      l, etiqueta: statusDe(l, datos.estados).etiqueta,
+      closer: closerDe(l.closer, datos.equipo), closer2: closerDe(l.closer2, datos.equipo),
+    })),
     [llamadas, datos.estados, datos.equipo],
   );
 
-  const delCloser = (x) => (closer === '' ? true : closer === '—' ? !x.closer : x.closer === closer);
+  // La tomada en conjunto es de los dos: aparece al filtrar por cualquiera. "∥" son solo
+  // las compartidas, para que Juan vea cuáles fueron en conjunto.
+  const delCloser = (x) => (closer === '' ? true : closer === '—' ? !x.closer
+    : closer === '∥' ? Boolean(x.closer2) : x.closer === closer || x.closer2 === closer);
 
   // Las pestañas salen de lo que hay: un status sin llamadas no ocupa lugar. Cuentan lo
   // del closer elegido; si no, al tocar uno los números de arriba quedaban iguales y
@@ -163,7 +169,8 @@ export default function PlanillaCalls({ datos, mes, onRecargar }) {
   const sinDueno = conStatus.some((x) => !x.closer);
   // Solo los closers que tienen llamadas en esta lista: el closer ve las suyas, y un botón
   // con el nombre del otro le dejaba la planilla vacía.
-  const closers = datos.equipo.filter((n) => conStatus.some((x) => x.closer === n));
+  const closers = datos.equipo.filter((n) => conStatus.some((x) => x.closer === n || x.closer2 === n));
+  const enConjunto = conStatus.filter((x) => x.closer2).length;
 
   const visibles = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -172,7 +179,7 @@ export default function PlanillaCalls({ datos, mes, onRecargar }) {
       .filter(delCloser)
       .filter((x) => (origen ? x.l.origen === origen : true))
       .filter((x) => (soloAds ? x.l.vinoDeAds : true))
-      .filter((x) => !t || [x.l.prospecto, x.l.email, x.l.instagram, x.l.closer, x.l.setter]
+      .filter((x) => !t || [x.l.prospecto, x.l.email, x.l.instagram, x.l.closer, x.l.closer2, x.l.setter]
         .some((c) => (c || '').toLowerCase().includes(t)))
       .sort((a, b) => ORDEN[orden].fn(a.l, b.l));
   }, [conStatus, tab, closer, origen, soloAds, q, orden]);
@@ -294,7 +301,8 @@ export default function PlanillaCalls({ datos, mes, onRecargar }) {
           </label>
         </div>
         <div className="pl-seg" role="group" aria-label="Closer">
-          {[['', 'Todos los closers'], ...closers.map((n) => [n, n]), ...(sinDueno ? [['—', 'Sin dueño']] : [])]
+          {[['', 'Todos los closers'], ...closers.map((n) => [n, n]),
+            ...(enConjunto ? [['∥', `En conjunto · ${enConjunto}`]] : []), ...(sinDueno ? [['—', 'Sin dueño']] : [])]
             .map(([k, l]) => (
               <button key={k || 'todos'} type="button" className={closer === k ? 'activo' : ''} onClick={() => setCloser(k)}>{l}</button>
             ))}

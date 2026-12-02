@@ -62,7 +62,7 @@ function ListaLeads({ leads, columnas = ['cash'], nombres = {} }) {
         <div key={l.id || `${l.nombre}-${l.fecha}`} className="close-proyeccion-fila disp-metric-fila">
           <span className="num dim">{fecha(l.fecha)}</span>
           <span className="strong" title={l.programa || undefined}>{l.nombre}</span>
-          <span className="dim">{l.closer || '—'}</span>
+          <span className="dim">{l.closer ? (l.closer2 ? `${l.closer} + ${l.closer2}` : l.closer) : '—'}</span>
           {conEstado && <span className="dim">{l.estado || l.resultado || '—'}</span>}
           {conCash && <span className="num valor">{formatValue(l.pagoUsd ?? 0, 'usd')}</span>}
           {conDeuda && <span className="num valor">{formatValue(l.deudaUsd ?? 0, 'usd')}</span>}

@@ -58,7 +58,7 @@ function ListaPaso({ filas, conDebe = false }) {
             <span className="strong pl-corta">{f.nombre}</span>
             <span className="num dim">{f.fecha ? new Date(`${f.fecha}T12:00:00`).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' }) : '—'}</span>
             <span><span className={`pl-pill ${claseStatus(f.estado)}`} title={mayuscula(f.estado) || undefined}>{mayuscula(f.estado) || 'Falta cargar'}</span></span>
-            <span>{f.closer || '—'}</span>
+            <span>{f.closer ? (f.closer2 ? `${f.closer} + ${f.closer2}` : f.closer) : '—'}</span>
             <span className={`right num${f.pagoUsd ? ' pl-cobrado' : ' dim'}`}>{f.pagoUsd ? usd(f.pagoUsd) : '—'}</span>
             {conDebe && <span className={`right num${f.deudaUsd ? ' pl-debe' : ' dim'}`}>{f.deudaUsd ? usd(f.deudaUsd) : '—'}</span>}
           </div>

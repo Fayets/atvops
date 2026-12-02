@@ -150,6 +150,8 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
     // Quién tomó la llamada. Una llamada del calendario nace sin dueño, y hasta que
     // alguien lo diga no cuenta para nadie. Se puede asignar antes de que pase.
     asignar: (nombre) => correr(() => asignarCloserLlamada(llamada.id, nombre, mes, { lista }), { soltar: false }),
+    // El segundo closer de una llamada tomada en conjunto. Vacío la deja de uno solo.
+    asignar2: (nombre) => correr(() => asignarCloserLlamada(llamada.id, nombre, mes, { lista, segundo: true }), { soltar: false }),
     borrar: (recuperar) => correr(() => descartarLlamada(llamada.id, { recuperar, mes, lista })),
   };
 }
@@ -221,17 +223,35 @@ export function SelectComprado({ llamada, programas, f }) {
  */
 export function SelectCloser({ llamada, equipo, f }) {
   const actual = closerDe(llamada.closer, equipo);
+  const segundo = closerDe(llamada.closer2, equipo);
+  const bloqueado = f.guardando || llamada.estado === 'descartada';
   return (
-    <select
-      className={`sel-closer${actual ? '' : ' vacio'}`}
-      value={actual}
-      disabled={f.guardando || llamada.estado === 'descartada'}
-      aria-label={`Quién tomó la llamada de ${llamada.prospecto}`}
-      onChange={(e) => f.asignar(e.target.value)}
-    >
-      <option value="">—</option>
-      {equipo.map((n) => <option key={n} value={n}>{n}</option>)}
-    </select>
+    <span className={`closers-par${segundo ? ' en-conjunto' : ''}`}>
+      <select
+        className={`sel-closer${actual ? '' : ' vacio'}`}
+        value={actual}
+        disabled={bloqueado}
+        aria-label={`Quién tomó la llamada de ${llamada.prospecto}`}
+        onChange={(e) => f.asignar(e.target.value)}
+      >
+        <option value="">—</option>
+        {equipo.map((n) => <option key={n} value={n}>{n}</option>)}
+      </select>
+      {/* La llamada tomada en conjunto: cuenta entera para los dos. */}
+      {actual && (
+        <select
+          className={`sel-closer sel-closer2${segundo ? '' : ' vacio'}`}
+          value={segundo}
+          disabled={bloqueado}
+          aria-label={`Segundo closer de la llamada de ${llamada.prospecto}`}
+          title={segundo ? `En conjunto con ${segundo}` : 'Sumar un segundo closer'}
+          onChange={(e) => f.asignar2(e.target.value)}
+        >
+          <option value="">+</option>
+          {equipo.filter((n) => n !== actual).map((n) => <option key={n} value={n}>+ {n}</option>)}
+        </select>
+      )}
+    </span>
   );
 }
 

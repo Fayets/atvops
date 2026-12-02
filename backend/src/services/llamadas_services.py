@@ -205,6 +205,7 @@ def _a_dict(r) -> dict:
         "nombre": r.prospecto or "Sin nombre",
         "email": r.email or "", "telefono": r.telefono or "", "ig": r.ig or "",
         "origen": r.origen or "", "closer": (r.closer or "").strip(), "setter": r.setter or "",
+        "closer2": (getattr(r, "closer2", None) or "").strip(),
         "call": cuando(r), "agendo": r.agendo_at, "agendo_en": r.agendo_en or "",
         # Para que la tarjeta pueda decir que no está donde la puso el calendario.
         "movida": bool(r.movida_at),

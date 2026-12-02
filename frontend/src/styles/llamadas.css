@@ -41,6 +41,10 @@
 .sel-closer.vacio { color: var(--text-3); }
 .sel-closer:hover, .sel-closer:focus-visible { border-color: var(--border); background: var(--surface); }
 .sel-closer:disabled { opacity: 0.55; cursor: default; }
+/* La llamada tomada en conjunto: el segundo closer al lado del principal. */
+.closers-par { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.sel-closer2.vacio { color: var(--text-3); padding: 3px 5px; }
+.closers-par.en-conjunto .sel-closer2 { background: var(--surface-2); color: var(--text-2); }
 .pl-pill { display: inline-block; padding: 2px 8px; font-size: 12px; font-weight: 600; border-radius: 5px;
   background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
 

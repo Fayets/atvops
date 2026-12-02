@@ -168,6 +168,9 @@ def asignar_closer(lead_id: str, user: dict = Depends(solo_interno), payload: di
                    mes: str | None = None, lista: bool = True):
     """Quién tomó la llamada, sin tener que cargarle el resultado. Vacío la deja sin dueño."""
     try:
+        if "closer2" in payload:  # el segundo closer de una llamada tomada en conjunto
+            return ventas.asignar_closer(lead_id, payload.get("closer2") or "", user, mes=mes,
+                                         con_lista=lista, segundo=True)
         return ventas.asignar_closer(lead_id, payload.get("closer") or "", user, mes=mes, con_lista=lista)
     except HTTPException as e:
         raise e

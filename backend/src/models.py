@@ -327,6 +327,9 @@ class ReunionCrm(db.Entity):
     # calendario pero no entra a ninguna métrica ni a la lista de llamadas.
     es_venta = Required(bool, default=True)
     closer = Optional(str)
+    # Una llamada que tomaron dos closers: cuenta entera para los dos. La plata no se reparte
+    # en el sistema (la define Juan Cruz): el cash queda en el closer principal.
+    closer2 = Optional(str, nullable=True)
     programa = Optional(str)
     # El programa que se ofreció en la llamada, haya venta o no (el "Prog. ofrecido" de
     # atv-mkt). `programa` es el que se compró: es el que da precio, saldo y métricas por

@@ -916,6 +916,25 @@ def _marcar_duplicados(filas: list[dict]) -> list[dict]:
     return filas
 
 
+def _por_closer(leads: list[dict]) -> dict[str, list[dict]]:
+    """Las llamadas de cada closer. La que tomaron dos va entera a los dos (Franco, 02-12-2026):
+    cuenta como agenda, show y cierre de cada uno. La plata no se reparte en el sistema —la
+    define Juan Cruz—: el cash queda en el closer principal y al segundo le llega sin plata."""
+    grupos: dict[str, list[dict]] = {}
+    for l in leads:
+        principal = _persona(l.get("closer"), "closer")
+        grupos.setdefault(principal, []).append(l)
+        segundo = (l.get("closer2") or "").strip()
+        if segundo and _persona(segundo, "closer") != principal:
+            grupos.setdefault(_persona(segundo, "closer"), []).append({**l, "sinPlata": True})
+    return grupos
+
+
+def _plata(l: dict) -> float:
+    """El cash de la llamada para quien la mira: cero si es el segundo closer de una compartida."""
+    return 0.0 if l.get("sinPlata") else _num(l.get("pago"))
+
+
 def _bloque(leads: list[dict], ahora: datetime, detalle: bool = False) -> dict:
     # Las descartadas quedan afuera de toda métrica.
     def _clase(l: dict) -> str:
@@ -944,7 +963,8 @@ def _bloque(leads: list[dict], ahora: datetime, detalle: bool = False) -> dict:
     # Misma regla que en el tablero del closer: la segunda reunión con el mismo prospecto
     # no es una agenda nueva.
     agendados = len(leads) - seguimientos
-    cash = sum(_num(l["pago"]) for l in ventas)
+    cash = sum(_plata(l) for l in ventas)
+    con_plata = [l for l in cierres if not l.get("sinPlata")]
     # Una venta saldada es la que no debe nada. No alcanza con que el estado diga
     # "Cerrado": ahí entra el que firmó un plan de pago y pagó la primera cuota.
     saldadas = [l for l in ventas if _saldo(l) <= 0]
@@ -965,8 +985,9 @@ def _bloque(leads: list[dict], ahora: datetime, detalle: bool = False) -> dict:
             "id": str(l.get("id") or ""),
             "nombre": (l.get("nombre") or "Sin nombre").strip(),
             "closer": _persona(l.get("closer"), "closer"),
+            "closer2": _persona(l["closer2"], "closer") if (l.get("closer2") or "").strip() else "",
             "fecha": call.date().isoformat() if call else None,
-            "pagoUsd": round(_num(l.get("pago")), 2),
+            "pagoUsd": round(_plata(l), 2),
             "deudaUsd": deuda_out,
             "programa": (l.get("programa_ofrecido") or "").strip(),
             "resultado": (l.get("resultado") or "").strip(),
@@ -983,7 +1004,7 @@ def _bloque(leads: list[dict], ahora: datetime, detalle: bool = False) -> dict:
     deuda_finita = 0.0
     for l in ventas:
         s = _saldo(l)
-        if s != float("inf") and s == s:
+        if s != float("inf") and s == s and not l.get("sinPlata"):
             deuda_finita += s
 
     out = {
@@ -1008,7 +1029,8 @@ def _bloque(leads: list[dict], ahora: datetime, detalle: bool = False) -> dict:
             round((len(cierres) + len(senas)) / shows * 100, 1) if shows else None
         ),
         # Lo mismo que el AOV del closer: cash sobre cierres, no sobre cierres más señas.
-        "averageSaleUsd": round(cash / len(cierres), 2) if cierres else 0,
+        # La compartida que es del otro closer no tiene plata acá: no baja el promedio.
+        "averageSaleUsd": round(cash / len(con_plata), 2) if con_plata else 0,
         # PIF rate, las dos lecturas, porque dan distinto y cada una dice algo:
         # - por estado: qué proporción de las ventas quedó cerrada y no en seña. Es lo
         #   que carga el closer, y responde "¿cuántas ventas quedaron a medio hacer?".
@@ -1350,9 +1372,12 @@ def resumen(mes: str | None = None, refrescar: bool = False) -> dict:
         dif_por_closer.setdefault(_persona(d["closer"], "closer"), []).append(d)
 
     def _agrupar(campo: str) -> list[dict]:
-        grupos: dict[str, list[dict]] = {}
-        for l in del_mes:
-            grupos.setdefault(_persona(l[campo], campo), []).append(l)
+        if campo == "closer":
+            grupos = _por_closer(del_mes)
+        else:
+            grupos: dict[str, list[dict]] = {}
+            for l in del_mes:
+                grupos.setdefault(_persona(l[campo], campo), []).append(l)
         # Con detalle: en el home del director cada número de un closer se abre y muestra
         # las llamadas que lo arman, igual que el total del equipo.
         salida = [{"nombre": k, **_bloque(v, ahora, detalle=(campo == "closer"))} for k, v in grupos.items()]
@@ -1682,7 +1707,8 @@ def _grafias_de(nombre: str) -> list[str]:
     from src.models import ReunionCrm
 
     with db_session:
-        todos = sorted({(r.closer or "").strip() for r in list(ReunionCrm.select()) if (r.closer or "").strip()})
+        todos = sorted({c for r in list(ReunionCrm.select())
+                        for c in ((r.closer or "").strip(), (r.closer2 or "").strip()) if c})
     nombres = [c for c in todos if _norm(c).split()[:1] == [primero]]
     nombres += [n for n in equipo_services.todas_las_grafias()
                 if _norm(n).split()[:1] == [primero]]
@@ -1703,13 +1729,11 @@ def _closers_del_periodo(desde: date, hasta: date) -> list[dict]:
     """
     por_primero: dict[str, dict] = {}
     for f in _sumar_reuniones_del_calendario(desde, hasta):
-        nombre = (f.get("closer") or "").strip()
-        if not nombre:
-            continue
-        clave = _norm(nombre).split()[0]
-        g = por_primero.setdefault(clave, {"grafias": {}, "n": 0})
-        g["grafias"][nombre] = g["grafias"].get(nombre, 0) + 1
-        g["n"] += 1
+        for nombre in {(f.get("closer") or "").strip(), (f.get("closer2") or "").strip()} - {""}:
+            clave = _norm(nombre).split()[0]
+            g = por_primero.setdefault(clave, {"grafias": {}, "n": 0})
+            g["grafias"][nombre] = g["grafias"].get(nombre, 0) + 1
+            g["n"] += 1
     salida = [{"closer": max(g["grafias"], key=g["grafias"].get), "llamadas": g["n"]}
               for g in por_primero.values()]
     return sorted(salida, key=lambda c: -c["llamadas"])
@@ -1729,6 +1753,9 @@ def _fila_llamada(l: dict, ahora: datetime, hoy: date, precios: dict) -> dict:
         "prospecto": (l["nombre"] or "").strip() or "Sin nombre",
         "email": l["email"] or "", "telefono": l["telefono"] or "", "instagram": (l["ig"] or "").lstrip("@"),
         "fechaAt": l["call"].isoformat(), "closer": l["closer"], "setter": l["setter"] or "",
+        # La tomaron dos: Juan necesita saber cuáles fueron en conjunto.
+        "closer2": (l.get("closer2") or "").strip(),
+        "sinPlata": bool(l.get("sinPlata")),
         "origen": (l["origen"] or "").strip() or ("Ads" if l["vino_de_ads"] else "Orgánico"),
         "vinoDeAds": bool(l.get("vino_de_ads")),
         "facturaHoy": (l["ingresos_rango"] or "").strip(),
@@ -1867,6 +1894,10 @@ def mis_llamadas(usuario: dict, dias_atras: int = 30, dias_adelante: int = 14, c
         if evento and evento in internas:
             continue
         es_mio = _norm(f.get("closer")) in mios
+        if not es_mio and _norm(f.get("closer2")) in mios:
+            # Es el segundo closer: la llamada es suya también, sin la plata.
+            es_mio = True
+            f = {**f, "sinPlata": True}
         # Sin closer cargado, la llamada es de quien la esté mirando. Antes se pedía
         # además que fuera "solo del calendario", y entonces al cargarle un resultado
         # desde un rol que no toma llamadas —ops, admin— dejaba de ser del calendario,
@@ -1963,6 +1994,8 @@ def embudo_closer(usuario: dict, mes: str | None = None, closer: str | None = No
         sin_closer = not (f.get("closer") or "").strip()
         if _norm(f.get("closer")) in mios or (sin_closer and un_solo_closer and mios):
             suyas.append(f)
+        elif _norm(f.get("closer2")) in mios:
+            suyas.append({**f, "sinPlata": True})
 
     del_mes = [f for f in suyas if inicio_mes <= f["call"].date() < fin_mes]
     previos = [f for f in suyas if inicio_previo <= f["call"].date() < inicio_mes]
@@ -2036,9 +2069,7 @@ def director(desde: date, hasta: date, programa: str | None = None, closer: str 
             leads = [l for l in leads if _norm(l.get("programa_ofrecido")) == _norm(programa)]
         _guardar_si_vigente(clave, leads, generacion)
 
-    grupos: dict[str, list[dict]] = {}
-    for l in leads:
-        grupos.setdefault(_persona(l.get("closer"), "closer"), []).append(l)
+    grupos = _por_closer(leads)
     closers = equipo_services.nombres("closer")
     # Las señas de antes que cerraron en el período, de quien las cerró.
     diferidos = [d for d in cierres_diferidos(desde, fin)
@@ -2093,8 +2124,12 @@ def _metricas_closer(del_mes: list[dict], ventas: list[dict],
     # la de las señas de meses anteriores que terminaron de cerrar ahora. Los cierres
     # diferidos no tocan ninguna tasa —no hubo llamada este mes que medir— solo la plata.
     cash_diferido = round(sum(float(d.get("cashUsd") or 0) for d in (diferidos or [])), 2)
-    cash = round(sum(x["cashUsd"] for x in ventas) + cash_diferido, 2)
-    facturacion = round(sum(x["facturacionUsd"] for x in ventas), 2)
+    # La compartida en la que es segundo closer cuenta como venta suya, pero su plata no:
+    # queda en el principal (la reparte Juan Cruz por fuera).
+    con_plata = [x for x in ventas if not x.get("sinPlata")]
+    cerradas_con_plata = [x for x in cerradas if not x.get("sinPlata")]
+    cash = round(sum(x["cashUsd"] for x in con_plata) + cash_diferido, 2)
+    facturacion = round(sum(x["facturacionUsd"] for x in con_plata), 2)
     return {
         # Cada reunión del mes es una agenda, sea la primera del prospecto o la tercera, y
         # se haya caído o no: si se agendó dos veces hubo dos llamadas y dos huecos en la
@@ -2121,7 +2156,7 @@ def _metricas_closer(del_mes: list[dict], ventas: list[dict],
         "cashDiferidoUsd": cash_diferido,
         "cierresDiferidos": len(diferidos or []),
         "facturacionUsd": facturacion,
-        "saldoUsd": round(sum(x["saldoUsd"] for x in ventas), 2),
+        "saldoUsd": round(sum(x["saldoUsd"] for x in con_plata), 2),
         "showRate": round(shows / evaluables * 100, 1) if evaluables else None,
         "noShowRate": round(no_shows / evaluables * 100, 1) if evaluables else None,
         # Las señas de antes cerradas este mes también son cierres del mes (Franco, 22-10-2026).
@@ -2136,8 +2171,9 @@ def _metricas_closer(del_mes: list[dict], ventas: list[dict],
         # promedio de una venta que todavía no está hecha.
         # El AOV y el promedio se miden sobre las ventas del mes, sin lo diferido: ese
         # cash no tiene una llamada de este mes que lo divida.
-        "aovUsd": round(cash / (len(cerradas) + len(diferidos or [])), 2) if (cerradas or diferidos) else 0,
-        "cashPromedioUsd": round((cash - cash_diferido) / len(ventas), 2) if ventas else 0,
+        "aovUsd": (round(cash / (len(cerradas_con_plata) + len(diferidos or [])), 2)
+                   if (cerradas_con_plata or diferidos) else 0),
+        "cashPromedioUsd": round((cash - cash_diferido) / len(con_plata), 2) if con_plata else 0,
     }
 
 
@@ -2516,7 +2552,7 @@ def registrar_resultado(lead_id: int | str, datos: dict, usuario: dict, mes: str
 
 
 def asignar_closer(lead_id: int | str, closer: str, usuario: dict, mes: str | None = None,
-                   con_lista: bool = True) -> dict:
+                   con_lista: bool = True, segundo: bool = False) -> dict:
     """Decir quién tomó una llamada, sin cargarle el resultado.
 
     Hace falta porque el `closer` dejó de venir solo: lo traía el lead del CRM de atv-mkt,
@@ -2528,6 +2564,9 @@ def asignar_closer(lead_id: int | str, closer: str, usuario: dict, mes: str | No
     llamada que todavía no pasó, o la que pasó y nadie reportó, no se puede asignar por ahí.
 
     Con el nombre vacío la llamada vuelve a quedar sin dueño.
+
+    `segundo`: el closer con el que la tomó en conjunto. Cuenta entera para los dos; vacío
+    la vuelve a dejar de uno solo.
     """
     if usuario.get("rol") not in ROLES_CARGAN_LLAMADAS:
         raise HTTPException(status_code=403, detail="Tu rol no puede asignar llamadas.")
@@ -2552,11 +2591,22 @@ def asignar_closer(lead_id: int | str, closer: str, usuario: dict, mes: str | No
             or _fila_del_lead(int(lead_id))
         if fila is None:
             raise HTTPException(status_code=404, detail="No encontré esa llamada.")
-        fila.closer = nombre
+        if segundo:
+            if nombre and not (fila.closer or "").strip():
+                raise HTTPException(status_code=400, detail="Primero va el closer principal.")
+            if nombre and _norm(nombre) == _norm(fila.closer):
+                raise HTTPException(status_code=400, detail="Ya es el closer principal de esta llamada.")
+            fila.closer2 = nombre or None
+        else:
+            fila.closer = nombre
+            # Si el principal pasa a ser el que era segundo, deja de estar compartida.
+            if nombre and _norm(nombre) == _norm(fila.closer2):
+                fila.closer2 = None
         fila.actualizado_por = quien
         fila.actualizado_at = datetime.utcnow()
         prospecto = fila.prospecto
-    logger.info("Llamada de %s asignada a %s por %s", prospecto, nombre or "(sin dueño)", quien)
+    logger.info("Llamada de %s asignada a %s%s por %s", prospecto, nombre or "(sin dueño)",
+                " como segundo closer" if segundo else "", quien)
     _olvidar_meses()
     return _lista_despues_de_guardar(usuario, mes) if con_lista else {
         "guardado": True, "id": int(lead_id), "closer": nombre}
