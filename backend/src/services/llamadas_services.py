@@ -191,9 +191,11 @@ def _plan_de_fathom(r) -> str:
 
 def _a_dict(r) -> dict:
     """La llamada con el mismo shape que antes armaba el cruce en vivo."""
-    if r.lead_id:
-        ident = r.lead_id
-    elif r.fuente == "manual" or r.evento_id.startswith("ops:"):
+    # Cada llamada se nombra por su propia fila. Las que entraron cuando Ops leía el CRM de
+    # atv-mkt traen el número de lead de allá, y antes ese número era su id: un prospecto
+    # con dos reuniones tenía las dos con el mismo, y lo que se cargaba en la segunda caía
+    # en la primera. atv-mkt ya no tiene nada que ver con Ops; su número no identifica nada.
+    if r.lead_id or r.fuente == "manual" or r.evento_id.startswith("ops:"):
         ident = f"ops:{r.id}"
     else:
         ident = f"cal:{r.evento_id}"

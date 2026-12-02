@@ -2200,9 +2200,11 @@ def _ficha_para(lead_id, usuario: dict) -> tuple[int, str]:
     if texto.startswith("ops:"):
         with db_session:
             r = ReunionCrm.get(id=int(texto[4:]))
-        if r is None:
-            raise HTTPException(status_code=404, detail="Esa llamada ya no existe.")
-        return 0, r.evento_id
+            if r is None:
+                raise HTTPException(status_code=404, detail="Esa llamada ya no existe.")
+            # El número viejo de lead se devuelve tal cual: guardar escribe `lead_id` con lo
+            # que sale de acá, y con 0 se borraba en cada carga.
+            return r.lead_id or 0, r.evento_id
     numero = int(texto)
     with db_session:
         # `lead_id` es el número con el que entró la llamada; se conserva aunque el CRM

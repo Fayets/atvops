@@ -46,10 +46,12 @@ class _Fila:
             setattr(self, k, val)
 
 
-def test_la_llamada_del_crm_se_muestra_con_su_id_de_siempre():
-    """El frontend carga el resultado con ese id: no puede cambiar al mudar la fuente."""
-    d = ll._a_dict(_Fila(lead_id=3293, evento_id="ev9"))
-    assert d["id"] == 3293
+def test_la_llamada_del_crm_viejo_se_nombra_por_su_fila():
+    """El número de lead de atv-mkt ya no identifica nada: dos reuniones del mismo
+    prospecto lo compartían y lo que se cargaba en una caía en la otra. Va el id de la
+    fila, y el evento de Google sigue igual."""
+    d = ll._a_dict(_Fila(id=41, lead_id=3293, evento_id="ev9"))
+    assert d["id"] == "ops:41"
     assert d["eventoId"] == "ev9"
 
 
