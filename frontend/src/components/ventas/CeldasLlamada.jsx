@@ -78,7 +78,6 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
     ...(borrador ?? {}),
   };
   const esVenta = VENTA.includes(v.resultado);
-  const faltaPrograma = esVenta && !v.programa;
 
   // `soltar`: si lo guardado era el borrador. Asignar el closer, el Fathom o el ofrecido
   // no tienen que tirar una venta que está esperando su programa: antes la tiraban, y
@@ -109,19 +108,16 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
     prospecto: llamada.prospecto || '',
   }, mes, { lista });
 
+  // Lo que se toca se guarda en el momento, falte lo que falte (pedido de Franco): nada
+  // queda esperando en la pantalla a que se complete otro campo.
   const guardar = (cambios) => {
     const datos = { ...v, ...cambios };
-    // Una venta sin programa la rechaza el servidor: la fila espera a que se elija uno.
     setBorrador(datos);
-    if (VENTA.includes(datos.resultado) && !datos.programa) return;
     correr(() => resultadoDe(datos));
   };
 
-  // Una venta marcada que todavía no tiene programa: lo que está en pantalla no se guardó.
-  const ventaPendiente = Boolean(borrador) && VENTA.includes(borrador.resultado) && !borrador.programa;
-
   return {
-    v, esVenta, faltaPrograma, guardando, error,
+    v, esVenta, guardando, error,
     setBorrador,
     guardar,
     // Elegir status: los que no son venta limpian programa y cash, como en el servidor. Una
@@ -135,11 +131,11 @@ export function useLlamada(llamada, { estados, mes, lista = true, onGuardado }) 
           : { programa: '', cashUsd: '' }),
       });
     },
-    // El programa ofrecido. Si la fila tiene una venta esperando programa, lo ofrecido es
-    // lo que compró —como cuando se marca la venta con el ofrecido ya puesto— y se guarda
-    // todo junto. Era el orden en que Lucas carga: Cerrado, el cash y después el ofrecido.
+    // El programa ofrecido. En una venta que todavía no tiene el comprado, lo ofrecido es
+    // lo que compró —como cuando se marca la venta con el ofrecido ya puesto—: se guardan
+    // los dos. Es el orden en que carga Lucas: Cerrado, el cash y después el ofrecido.
     ofrecer: (programa) => {
-      if (ventaPendiente && programa) {
+      if (esVenta && !v.programa && programa) {
         const datos = { ...v, programa };
         setBorrador(datos);
         return correr(async () => {

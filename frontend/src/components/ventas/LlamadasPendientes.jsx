@@ -46,7 +46,10 @@ export function TarjetaPendiente({ llamada, programas, onGuardado }) {
   const pagado = cash === '' ? 0 : Number(cash);
   const debe = Math.max(0, precio - pagado);
   const resultado = compro ? comoPago : (vino ? final : paso);
-  const listo = Boolean(resultado) && (!compro || (programa && comoPago && cash !== ''));
+  // Alcanza con saber qué pasó: programa y cash se completan después si faltan (ningún
+  // campo es obligatorio, pedido de Franco 02-12-2026). "Compró" sí necesita decir si
+  // pagó todo o dejó seña, porque eso es el resultado que se guarda.
+  const listo = Boolean(resultado);
 
   const elegirPaso = (id) => {
     setPaso(id);

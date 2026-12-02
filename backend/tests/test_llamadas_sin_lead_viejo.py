@@ -82,3 +82,17 @@ def test_guardar_no_borra_el_numero_viejo(dos_reuniones):
         assert segunda.resultado.lower() == "no show"
         assert segunda.lead_id == LEAD_VIEJO
         assert ReunionCrm.get(evento_id=f"{PREFIJO}a").resultado == "seguimiento"
+
+
+def test_una_venta_sin_programa_se_guarda_igual(dos_reuniones):
+    """Ningún campo es obligatorio: Cerrado y el cash se guardan aunque falte el programa."""
+    from src.models import ReunionCrm
+
+    id_segunda = _ids_en_la_planilla()[f"{PREFIJO}b"]
+    v.registrar_resultado(id_segunda, {"resultado": "Cerrado", "cashUsd": 5000},
+                          {"username": "lucas", "nombre": "Lucas", "rol": "ventas"}, con_lista=False)
+    with db_session:
+        segunda = ReunionCrm.get(evento_id=f"{PREFIJO}b")
+        assert segunda.resultado == "Cerrado"
+        assert segunda.cash_usd == 5000
+        assert segunda.programa == ""

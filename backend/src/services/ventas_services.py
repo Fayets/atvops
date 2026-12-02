@@ -2473,9 +2473,10 @@ def registrar_resultado(lead_id: int | str, datos: dict, usuario: dict, mes: str
     if resultado not in ESTADOS_LLAMADA:
         raise HTTPException(status_code=400, detail=f"Resultado inválido. Usá uno de: {', '.join(ESTADOS_LLAMADA)}.")
     es_venta = resultado in ESTADOS_VENTA
+    # Ningún campo es obligatorio (pedido de Franco, 02-12-2026): cada uno se guarda apenas
+    # se toca. Una venta sin programa queda guardada y cae en "Sin definir" hasta que se
+    # complete; exigirlo hacía que Cerrado y el cash quedaran solo en la pantalla.
     programa = str(datos.get("programa") or "").strip()[:120]
-    if es_venta and not programa:
-        raise HTTPException(status_code=400, detail="Para marcar una venta hay que elegir el programa.")
     # El saldo ya no se pide en el formulario: si no viene, se deja el que tenga el CRM.
     toca_saldo = "saldoUsd" in datos
     try:

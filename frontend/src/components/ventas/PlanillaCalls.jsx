@@ -102,11 +102,11 @@ function Fila({ n, l, datos, ver, mes, onRecargar, onAbrir }) {
         {ver.has('pago') && <td className="right"><CeldaCash llamada={l} f={f} /></td>}
         {ver.has('debe') && <td className={`right num${l.saldoUsd > 0 ? ' pl-debe' : ' dim'}`}>{usd(l.saldoUsd)}</td>}
       </tr>
-      {(f.error || f.faltaPrograma || f.guardando) && (
+      {(f.error || f.guardando) && (
         <tr className="pl-aviso">
           <td colSpan={99}>
             <span className={f.error ? 'ronda-evento error' : 'dim'}>
-              {f.error || (f.guardando ? 'Guardando…' : 'Sin guardar: falta el programa (ofrecido o comprado).')}
+              {f.error || 'Guardando…'}
             </span>
           </td>
         </tr>
